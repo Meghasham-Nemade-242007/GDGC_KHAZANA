@@ -6,7 +6,7 @@ service cloud.firestore {
     // Winner records are keyed by normalized email. A user can only read their own invitation.
     function ownInvitation(email) { return signedIn() && request.auth.token.email == email; }
     match /roadmap/{module} { allow read: if admin() || (signedIn() && get(/databases/$(database)/documents/winners/$(request.auth.token.email)).data.active == true); allow write: if admin(); }
-    match /winners/{email} { allow get: if admin() || ownInvitation(email); allow list, create, update, delete: if admin(); }
+    match /winners/{email} { allow get: if true; allow list, create, update, delete: if admin(); }
     match /progress/{uid} { allow read, create, update: if admin() || (signedIn() && request.auth.uid == uid); allow delete: if admin(); }
     match /users/{uid} { allow read, update: if admin() || (signedIn() && request.auth.uid == uid); allow create: if signedIn() && request.auth.uid == uid; }
   }

@@ -7,13 +7,14 @@ import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, up
 import * as Icons from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { auth, db, config } from './firebase'
-import { staticRoadmap } from './roadmapData'
+import { TRACKS, trackRoadmaps, staticRoadmap } from './roadmapData'
 import './styles.css'
 
 const AppContext = createContext(null)
 const useApp = () => useContext(AppContext)
 const icon = (name, props={}) => { const C = Icons[name] || Icons.Circle; return <C {...props}/> }
 const cache = { winners: null };
+const getWinnerSecret = (email) => `gdgc_khazana_${email.toLowerCase().trim()}_2025!`;
 
 function YoutubeIcon({size=20, className=""}){
   return (
@@ -40,8 +41,8 @@ class ErrorBoundary extends React.Component {
         <div style={{minHeight:'100vh',background:'#090b12',color:'#f4f7ff',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:20,textAlign:'center'}}>
           <h2 style={{fontSize:24,marginBottom:12,color:'#ff6b6b'}}>Something went wrong</h2>
           <p style={{color:'#9ea7b6',maxWidth:480,marginBottom:20}}>{this.state.error?.message || 'An unexpected error occurred.'}</p>
-          <button onClick={()=>window.location.assign('/roadmap')} style={{padding:'10px 18px',background:'#d9ff58',color:'#090b12',border:'none',borderRadius:8,fontWeight:700,cursor:'pointer'}}>
-            Return to Roadmap
+          <button onClick={()=>window.location.assign('/roadmap/web-dev')} style={{padding:'10px 18px',background:'#d9ff58',color:'#090b12',border:'none',borderRadius:8,fontWeight:700,cursor:'pointer'}}>
+            Return to Roadmaps
           </button>
         </div>
       );
@@ -51,24 +52,135 @@ class ErrorBoundary extends React.Component {
 }
 
 function Provider({children}) {
-  const [user,setUser]=useState(null), [profile,setProfile]=useState(null), [loading,setLoading]=useState(true)
-  useEffect(()=>{
-    const unsub = onAuthStateChanged(auth, async u=>{ 
-      if(!u){setUser(null);setProfile(null);setLoading(false);return} 
-      try { 
-        const claims=(await u.getIdTokenResult(true)).claims; 
-        const winner=await getDoc(doc(db,'winners',u.email.toLowerCase())); 
-        setProfile({uid:u.uid,email:u.email,name:winner.data()?.name||u.displayName||(claims.admin?'Admin':'Winner'),active:winner.data()?.active===true,admin:claims.admin===true}); 
-      } catch(e) {
-        console.error("Provider Error:", e); 
-        setProfile({uid:u.uid,email:u.email,name:'Member',active:false,admin:false})
-      } 
-      setUser(u);
-      setLoading(false) 
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // Helper to verify winner status against Firestore
+  const checkWinnerRecord = async (email) => {
+    try {
+      const snap = await getDoc(doc(db, 'winners', email.toLowerCase().trim()));
+      if (snap.exists() && snap.data()?.active === true) {
+        return {
+          uid: email.toLowerCase().trim(),
+          email: email.toLowerCase().trim(),
+          name: snap.data()?.name || email.split('@')[0],
+          active: true,
+          admin: false
+        };
+      }
+    } catch (e) {
+      console.warn("Winner record check error:", e);
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async u => {
+      // 1. If Firebase Auth user is an Admin
+      if (u) {
+        try {
+          const token = await u.getIdTokenResult(true);
+          if (token.claims.admin) {
+            setUser(u);
+            setProfile({
+              uid: u.uid,
+              email: u.email,
+              name: 'Admin',
+              active: true,
+              admin: true
+            });
+            setLoading(false);
+            return;
+          }
+        } catch (e) {
+          console.error("Admin claims check error:", e);
+        }
+      }
+
+      // 2. Check localStorage for persistent winner session
+      const savedEmail = localStorage.getItem('gdgc_winner_email');
+      if (savedEmail) {
+        const winnerProfile = await checkWinnerRecord(savedEmail);
+        if (winnerProfile) {
+          setUser({ uid: winnerProfile.email, email: winnerProfile.email, displayName: winnerProfile.name });
+          setProfile(winnerProfile);
+          setLoading(false);
+          return;
+        } else {
+          localStorage.removeItem('gdgc_winner_email');
+        }
+      }
+
+      // 3. Fallback if Firebase user has an active winner document
+      if (u && u.email) {
+        const winnerProfile = await checkWinnerRecord(u.email);
+        if (winnerProfile) {
+          setUser(u);
+          setProfile(winnerProfile);
+          setLoading(false);
+          return;
+        }
+      }
+
+      setUser(null);
+      setProfile(null);
+      setLoading(false);
     });
+
     return unsub;
-  },[])
-  return <AppContext.Provider value={{user,profile,loading}}>{children}</AppContext.Provider>
+  }, []);
+
+  const loginWinner = async (email) => {
+    const normalized = email.trim().toLowerCase();
+    const snap = await getDoc(doc(db, 'winners', normalized));
+    if (!snap.exists()) {
+      throw new Error('This email is not registered as a GDGC winner. Access is exclusive to challenge winners.');
+    }
+    if (snap.data()?.active !== true) {
+      throw new Error('Your winner access is currently inactive. Please contact your GDGC lead.');
+    }
+
+    // Attempt background Firebase Auth registration/login with internal deterministic password
+    const internalPass = getWinnerSecret(normalized);
+    try {
+      await signInWithEmailAndPassword(auth, normalized, internalPass);
+    } catch (e1) {
+      try {
+        await createUserWithEmailAndPassword(auth, normalized, internalPass);
+      } catch (e2) {
+        // Safe to ignore, session is verified via Firestore
+      }
+    }
+
+    localStorage.setItem('gdgc_winner_email', normalized);
+    const p = {
+      uid: normalized,
+      email: normalized,
+      name: snap.data()?.name || normalized.split('@')[0],
+      active: true,
+      admin: false
+    };
+    setUser({ uid: normalized, email: normalized, displayName: p.name });
+    setProfile(p);
+    return p;
+  };
+
+  const logout = async () => {
+    localStorage.removeItem('gdgc_winner_email');
+    cache.winners = null;
+    setUser(null);
+    setProfile(null);
+    try {
+      await signOut(auth);
+    } catch (e) {}
+  };
+
+  return (
+    <AppContext.Provider value={{ user, profile, loading, loginWinner, logout }}>
+      {children}
+    </AppContext.Provider>
+  );
 }
 
 function Protected({kind,children}) { 
@@ -100,35 +212,37 @@ function Landing(){
         </div>
       </nav>
 
+      {/* Hero Section */}
       <section className="hero">
         <motion.div initial={{opacity:0,y:18}} animate={{opacity:1,y:0}} className="eyebrow">
-          <Icons.Sparkles size={14}/> GDGC EXCLUSIVE CURRICULUM
+          <Icons.Sparkles size={14}/> GDGC EXCLUSIVE TECH CURRICULUM
         </motion.div>
         <motion.h1 initial={{opacity:0,y:22}} animate={{opacity:1,y:0}} transition={{delay:.08}}>
-          GDGC Khazana.<br/><em>Your Web Dev Treasure.</em>
+          GDGC Khazana.<br/><em>Your Tech & Engineering Treasure.</em>
         </motion.h1>
         <motion.p initial={{opacity:0}} animate={{opacity:1}} transition={{delay:.18}}>
-          An exclusive full stack development treasure chest for Google Developer Groups on Campus members and winners — built to take you from first tag to first offer.
+          An exclusive full-horizon tech treasure chest for Google Developer Groups on Campus members and winners — master Web Development, Cloud Computing, DSA, Cybersecurity, AI/ML, and Android.
         </motion.p>
         <motion.div initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} transition={{delay:.25}} className="hero-actions">
           <Link to="/login" className="button primary">
             Access your roadmap <Icons.ArrowUpRight size={17}/>
           </Link>
-          <a href="#how" className="button soft">How it works</a>
+          <a href="#tracks" className="button soft">Explore Tech Tracks</a>
         </motion.div>
       </section>
 
+      {/* Roadmap Preview Bar */}
       <section className="locked-preview">
         <div className="preview-top">
-          <span><Icons.LockKeyhole size={14}/> ROADMAP PREVIEW</span>
+          <span><Icons.LockKeyhole size={14}/> 6 TECH DOMAINS PREVIEW</span>
           <span className="live-dot">GDGC COHORT ONLY</span>
         </div>
         <div className="path-preview-wrapper">
           <div className="path-preview">
-            {['HTML','CSS','JavaScript','Git & GitHub','React','Backend'].map((x,i)=>(
+            {['Web Dev','Cloud','DSA','Cybersecurity','AI / ML','Android'].map((x,i)=>(
               <React.Fragment key={x}>
                 <div className={'preview-node n'+i}>
-                  {i>3?<Icons.Lock size={14}/>:<Icons.Check size={14}/>}
+                  {i>1?<Icons.Lock size={14}/>:<Icons.Check size={14}/>}
                   <b>{x}</b>
                 </div>
                 {i<5&&<div className="path-line"/>}
@@ -138,11 +252,52 @@ function Landing(){
         </div>
         <div className="preview-blur">
           <Icons.Lock size={20}/>
-          <b>Your next level is protected</b>
-          <span>Win GDGC challenges to unlock the full treasure roadmap.</span>
+          <b>Your engineering future is protected</b>
+          <span>Win GDGC challenges and hackathons to unlock the complete treasure roadmaps.</span>
         </div>
       </section>
 
+      {/* 6 Tech Tracks Showcase Grid */}
+      <section id="tracks" className="max-w-6xl mx-auto px-4 sm:px-6 mb-20">
+        <div className="text-center mb-10">
+          <span className="eyebrow justify-center mb-2">CURATED DISCIPLINES</span>
+          <h2 className="text-2xl sm:text-3xl font-bold text-white">6 Specialized Tech Roadmaps</h2>
+          <p className="text-slate-400 text-xs sm:text-sm max-w-xl mx-auto mt-2">
+            Structured step-by-step curricula curated by Google Developer Groups on Campus mentors to turn learners into production-grade engineers.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {TRACKS.map(t => (
+            <div key={t.id} className="p-6 rounded-2xl bg-[#111622] border border-white/10 hover:border-[#d9ff58]/50 transition-all flex flex-col justify-between group">
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                    t.tone === 'cyan' ? 'bg-cyan-500/10 text-cyan-400' :
+                    t.tone === 'sky' ? 'bg-sky-500/10 text-sky-400' :
+                    t.tone === 'amber' ? 'bg-amber-500/10 text-amber-400' :
+                    t.tone === 'rose' ? 'bg-rose-500/10 text-rose-400' :
+                    t.tone === 'violet' ? 'bg-violet-500/10 text-violet-400' :
+                    'bg-emerald-500/10 text-emerald-400'
+                  }`}>
+                    {icon(t.icon, {size: 22})}
+                  </div>
+                  <span className="text-[10.5px] font-mono px-2.5 py-0.5 rounded-full bg-white/5 text-slate-300 border border-white/10">
+                    {t.badge}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-white group-hover:text-[#d9ff58] transition-colors mb-2">{t.name}</h3>
+                <p className="text-xs text-slate-400 leading-relaxed mb-4">{t.summary}</p>
+              </div>
+              <div className="flex items-center justify-between text-xs font-mono text-slate-400 pt-4 border-t border-white/5">
+                <span>{t.stageCount} Focused Stages</span>
+                <span className="text-[#d9ff58] flex items-center gap-1">Cohort Access <Icons.Lock size={12}/></span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* How Access Works */}
       <section id="how" className="how">
         <div>
           <span className="eyebrow">HOW ACCESS WORKS</span>
@@ -150,9 +305,9 @@ function Landing(){
         </div>
         <div className="steps">
           {[
-            ['01','Compete & Build','Participate in GDGC hackathons, workshops, and coding challenges.'],
-            ['02','Get Selected','Winners receive exclusive private credentials to the platform.'],
-            ['03','Explore Khazana','Learn with a focused, production-grade roadmap and curated resources.']
+            ['01','Compete & Build','Participate in GDGC hackathons, study jams, and coding challenges.'],
+            ['02','Get Selected','Winners receive exclusive private credentials to the GDGC Khazana vault.'],
+            ['03','Master All Tracks','Learn with focused roadmaps across Web, Cloud, DSA, Cyber, AI/ML, and Android.']
           ].map(([n,t,d])=>(
             <article key={n}>
               <span>{n}</span>
@@ -168,7 +323,7 @@ function Landing(){
 
 function Login({admin=false}) { 
   const nav=useNavigate(); 
-  const {user, profile}=useApp(); 
+  const {user, profile, loginWinner}=useApp(); 
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
   const [error,setError]=useState('');
@@ -176,7 +331,7 @@ function Login({admin=false}) {
 
   useEffect(()=>{
     if(user&&profile){
-      nav(profile.admin?'/admin/winners':'/roadmap');
+      nav(profile.admin?'/admin/winners':'/roadmap/web-dev');
     }
   },[user,profile,nav]); 
 
@@ -184,16 +339,29 @@ function Login({admin=false}) {
     e.preventDefault();
     setBusy(true);
     setError('');
-    try{
-      await signInWithEmailAndPassword(auth,email.trim().toLowerCase(),password); 
-      const token=await auth.currentUser.getIdTokenResult(true); 
-      if(admin&&!token.claims.admin){
-        await signOut(auth);
-        throw Error('This account does not have administrator access.');
-      } 
-    }catch(err){
-      setError(err.message || 'Access could not be confirmed. Please try again.');
-      setBusy(false);
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if(admin){
+      try{
+        await signInWithEmailAndPassword(auth, normalizedEmail, password); 
+        const token = await auth.currentUser.getIdTokenResult(true); 
+        if(!token.claims.admin){
+          await signOut(auth);
+          throw new Error('This account does not have administrator access.');
+        } 
+      }catch(err){
+        setError(err.message || 'Access could not be confirmed. Please check your credentials.');
+        setBusy(false);
+      }
+    } else {
+      // Winner login: EMAIL ONLY!
+      try {
+        await loginWinner(normalizedEmail);
+        nav('/roadmap/web-dev');
+      } catch(err) {
+        setError(err.message || 'Could not verify winner access.');
+        setBusy(false);
+      }
     }
   } 
 
@@ -206,22 +374,47 @@ function Login({admin=false}) {
         <div className="auth-icon">{admin?<Icons.ShieldCheck/>:<Icons.Trophy/>}</div>
         <span className="eyebrow">{admin?'ADMINISTRATOR':'GDGC WINNER'} ACCESS</span>
         <h1>{admin?'Control the cohort.':'Welcome to GDGC Khazana.'}</h1>
-        <p>{admin?'Sign in with your authorized administrator account.':'Use the credentials attached to your GDGC winning invitation.'}</p>
+        <p>
+          {admin
+            ? 'Sign in with your authorized administrator account.'
+            : 'Enter your registered winner email to unlock all tech roadmaps.'}
+        </p>
         <form onSubmit={submit}>
           <label>
-            Email
-            <input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/>
+            Email address
+            <input 
+              type="email" 
+              value={email} 
+              onChange={e=>setEmail(e.target.value)} 
+              placeholder={admin ? "admin@example.com" : "winner@student.edu"} 
+              autoComplete="email"
+              required
+              autoFocus
+            />
           </label>
-          <label>
-            Password
-            <input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" required/>
-          </label>
+          {admin && (
+            <label>
+              Password
+              <input 
+                type="password" 
+                value={password} 
+                onChange={e=>setPassword(e.target.value)} 
+                placeholder="••••••••" 
+                autoComplete="current-password"
+                required
+              />
+            </label>
+          )}
           {error&&<div className="form-error"><Icons.CircleAlert size={16}/>{error}</div>}
           <button className="button primary full" disabled={busy}>
             {busy?'Verifying…':admin?'Enter admin space':'Unlock GDGC Khazana'} <Icons.ArrowRight size={16}/>
           </button>
         </form>
-        <small>Authentication does not grant access on its own. Your GDGC invitation is verified securely.</small>
+        <small>
+          {admin
+            ? 'Administrator privileges are protected by Firebase Auth custom claims.'
+            : 'No password required. Your email is verified directly against the GDGC winners cohort.'}
+        </small>
       </section>
     </main>
   );
@@ -244,11 +437,10 @@ function useAntiSharing(isActive) {
 }
 
 function Shell({admin=false,children}) {
-  const {profile}=useApp();
+  const {profile, logout}=useApp();
   const nav=useNavigate();
   const location=useLocation();
   const [drawerOpen, setDrawerOpen]=useState(false);
-  const links=admin?[['/admin/winners','Users','Winners']]:[['/roadmap','Map','Learning path']];
   useAntiSharing(!admin);
 
   // Close drawer upon route change
@@ -293,7 +485,7 @@ function Shell({admin=false,children}) {
         />
       )}
 
-      {/* Sidebar (drawer on mobile/tablet, left rail on desktop) */}
+      {/* Sidebar Navigation */}
       <aside className={drawerOpen ? 'open' : ''}>
         <div className="sidebar-header">
           <Brand onClick={()=>setDrawerOpen(false)}/>
@@ -307,26 +499,47 @@ function Shell({admin=false,children}) {
           </button>
         </div>
 
-        <div className="side-label">{admin?'ADMIN SPACE':'GDGC KHAZANA'}</div>
-
-        {links.map(([to,i,l])=>(
-          <Link
-            key={to}
-            to={to}
-            className={`side-link ${location.pathname.startsWith(to)?'active':''}`}
-            onClick={()=>setDrawerOpen(false)}
-          >
-            {icon(i,{size:18})}
-            {l}
-          </Link>
-        ))}
+        {admin ? (
+          <>
+            <div className="side-label">ADMIN SPACE</div>
+            <Link
+              to="/admin/winners"
+              className={`side-link ${location.pathname.startsWith('/admin') ? 'active' : ''}`}
+              onClick={()=>setDrawerOpen(false)}
+            >
+              {icon('Users', {size: 18})}
+              Winners Management
+            </Link>
+          </>
+        ) : (
+          <>
+            <div className="side-label">TECH TRACKS</div>
+            <div className="flex flex-col gap-1 overflow-y-auto max-h-[calc(100vh-230px)] pr-1">
+              {TRACKS.map(t => {
+                const isActive = location.pathname.startsWith(`/roadmap/${t.id}`) ||
+                  (location.pathname === '/roadmap' && t.id === 'web-dev');
+                return (
+                  <Link
+                    key={t.id}
+                    to={`/roadmap/${t.id}`}
+                    className={`side-link ${isActive ? 'active' : ''}`}
+                    onClick={()=>setDrawerOpen(false)}
+                  >
+                    {icon(t.icon, {size: 18})}
+                    <span>{t.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         <button
           className="logout"
-          onClick={()=>{
-            cache.winners=null;
+          onClick={async ()=>{
             setDrawerOpen(false);
-            signOut(auth).then(()=>nav('/'));
+            await logout();
+            nav('/');
           }}
         >
           <Icons.LogOut size={18}/>
@@ -375,42 +588,78 @@ function Header({eyebrow,title,children}){
 }
 
 function Roadmap(){
+  const { trackId = 'web-dev' } = useParams();
+  const currentTrack = TRACKS.find(t => t.id === trackId) || TRACKS[0];
+  const stages = trackRoadmaps[currentTrack.id] || [];
+
   return (
     <>
-      <Header eyebrow="GDGC CURRICULUM" title="Web Development Roadmap">
+      <Header eyebrow={`GDGC KHAZANA · ${currentTrack.badge}`} title={`${currentTrack.name} Roadmap`}>
         <div className="status-pill"><Icons.ShieldCheck size={15}/>GDGC Verified Access</div>
       </Header>
 
+      {/* Track Selector Bar (Tabs) */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 scrollbar-none">
+        {TRACKS.map(t => {
+          const isActive = t.id === currentTrack.id;
+          return (
+            <Link
+              key={t.id}
+              to={`/roadmap/${t.id}`}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-mono font-medium transition-all whitespace-nowrap border ${
+                isActive
+                  ? 'bg-[#d9ff58] text-[#090b12] font-bold border-[#d9ff58] shadow-lg shadow-[#d9ff58]/10'
+                  : 'bg-[#121722] text-slate-400 border-white/10 hover:border-white/20 hover:text-white'
+              }`}
+            >
+              {icon(t.icon, {size: 14})}
+              <span>{t.shortName}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* Track Hero Banner */}
       <section className="mb-8 p-5 sm:p-7 rounded-2xl bg-gradient-to-r from-[#141b27] via-[#101521] to-[#121c17] border border-white/10">
         <div className="max-w-3xl">
           <span className="text-[#d9ff58] font-mono text-xs tracking-wider uppercase font-semibold flex items-center gap-2 mb-2">
-            <Icons.Sparkles size={14}/> GDGC Khazana Curriculum
+            <Icons.Sparkles size={14}/> {currentTrack.badge} Specialization
           </span>
           <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white mb-2">
-            Frontend to Backend Mastery
+            {currentTrack.name} Curriculum
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed mb-4">
-            A focused learning path curated with the best free video courses. Master HTML, CSS, JavaScript, Git & GitHub, React, and choose your Backend specialization: Node.js or Java FullStack.
+            {currentTrack.summary}
           </p>
           <div className="flex flex-wrap gap-3 sm:gap-4 text-xs font-mono text-slate-400">
-            <span className="flex items-center gap-1.5"><Icons.Layers size={14} className="text-[#d9ff58]"/> 6 Focused Stages</span>
-            <span className="flex items-center gap-1.5"><Icons.Server size={14} className="text-[#d9ff58]"/> 2 Backend Options</span>
-            <span className="flex items-center gap-1.5"><Icons.Tv size={14} className="text-[#d9ff58]"/> Curated Tutorials</span>
+            <span className="flex items-center gap-1.5"><Icons.Layers size={14} className="text-[#d9ff58]"/> {stages.length} Focused Stages</span>
+            <span className="flex items-center gap-1.5"><Icons.CheckCircle size={14} className="text-[#d9ff58]"/> Structured GDGC Path</span>
+            <span className="flex items-center gap-1.5"><Icons.Shield size={14} className="text-[#d9ff58]"/> {currentTrack.status}</span>
           </div>
         </div>
       </section>
 
+      {/* Notice for tracks waiting on resources */}
+      {currentTrack.id !== 'web-dev' && (
+        <div className="mb-6 p-4 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 text-xs flex items-center gap-3">
+          <Icons.Info size={18} className="flex-none text-sky-400"/>
+          <span>
+            <b>Curriculum Stages Initialized:</b> The structured stages for {currentTrack.name} are loaded below. Video resources curated by GDGC leads will be linked here shortly!
+          </span>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-4 sm:mb-6">
         <div>
-          <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase">CURRICULUM MODULES</span>
-          <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">Roadmap Stages</h2>
+          <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase">{currentTrack.shortName} MODULES</span>
+          <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">Curriculum Stages</h2>
         </div>
-        <span className="text-slate-400 text-xs font-mono">{staticRoadmap.length} Stages</span>
+        <span className="text-slate-400 text-xs font-mono">{stages.length} Stages</span>
       </div>
 
       <div className="timeline">
-        {staticRoadmap.map((m) => (
-          <Link to={`/roadmap/${m.id}`} key={m.id} className="module-card available">
+        {stages.map((m) => (
+          <Link to={`/roadmap/${currentTrack.id}/${m.id}`} key={m.id} className="module-card available">
             <div className="module-card-header">
               <div className="module-num">{String(m.order).padStart(2,'0')}</div>
               <div className={'module-icon ' + m.tone}>{icon(m.icon, {size: 20})}</div>
@@ -425,8 +674,10 @@ function Roadmap(){
               <div className="module-meta hidden sm:flex">
                 {m.isBackend ? (
                   <span><Icons.Server size={15}/>2 Tracks: Node.js & Java FullStack</span>
+                ) : m.resources && m.resources.length > 0 ? (
+                  <span><Icons.Tv size={15}/>{m.resources.length} Curated YouTube Tutorials</span>
                 ) : (
-                  <span><Icons.Tv size={15}/>{m.resources?.length || 0} Curated YouTube Tutorials</span>
+                  <span><Icons.Clock size={15}/>Resources being curated by GDGC leads</span>
                 )}
               </div>
             </div>
@@ -434,12 +685,14 @@ function Roadmap(){
               <div className="module-meta sm:hidden">
                 {m.isBackend ? (
                   <span><Icons.Server size={14}/>2 Tracks</span>
+                ) : m.resources && m.resources.length > 0 ? (
+                  <span><Icons.Tv size={14}/>{m.resources.length} Tutorials</span>
                 ) : (
-                  <span><Icons.Tv size={14}/>{m.resources?.length || 0} Tutorials</span>
+                  <span><Icons.Clock size={14}/>Curating</span>
                 )}
               </div>
               <div className="module-action">
-                View resources <Icons.ArrowRight size={16}/>
+                View stage <Icons.ArrowRight size={16}/>
               </div>
             </div>
           </Link>
@@ -450,13 +703,15 @@ function Roadmap(){
 }
 
 function Module(){
-  const { id } = useParams();
-  const m = staticRoadmap.find(x => x.id === id) || staticRoadmap[0];
+  const { trackId = 'web-dev', id } = useParams();
+  const currentTrack = TRACKS.find(t => t.id === trackId) || TRACKS[0];
+  const stages = trackRoadmaps[currentTrack.id] || trackRoadmaps['web-dev'];
+  const m = stages.find(x => x.id === id) || stages[0];
 
   return (
     <>
-      <Link className="crumb" to="/roadmap">
-        <Icons.ArrowLeft size={15}/> Back to Roadmap
+      <Link className="crumb" to={`/roadmap/${currentTrack.id}`}>
+        <Icons.ArrowLeft size={15}/> Back to {currentTrack.name} Roadmap
       </Link>
 
       <section className="module-hero">
@@ -464,15 +719,17 @@ function Module(){
           {icon(m.icon, {size: 26})}
         </div>
         <span className="eyebrow">
-          STAGE {String(m.order).padStart(2,'0')} · {m.subtitle}
+          STAGE {String(m.order).padStart(2,'0')} · {currentTrack.shortName} · {m.subtitle}
         </span>
         <h1>{m.title}</h1>
         <p>{m.summary}</p>
         <div className="module-stat">
           {m.isBackend ? (
             <span><Icons.Server size={15}/> Choose Node.js or Java FullStack</span>
+          ) : m.resources && m.resources.length > 0 ? (
+            <span><Icons.Tv size={15}/> {m.resources.length} Recommended Courses</span>
           ) : (
-            <span><Icons.Tv size={15}/> {m.resources?.length || 0} Recommended Courses</span>
+            <span><Icons.Sparkles size={15}/> Video tutorials releasing soon</span>
           )}
         </div>
       </section>
@@ -530,13 +787,13 @@ function Module(){
               ))}
             </div>
           </div>
-        ) : (
+        ) : m.resources && m.resources.length > 0 ? (
           <div>
             <h2 className="text-lg sm:text-xl font-bold mb-2 text-white">Recommended Video Resources & Tutorials</h2>
             <p className="lead mb-6">Top-rated tutorials to master {m.title}:</p>
 
             <div className="grid grid-cols-1 gap-3.5">
-              {m.resources?.map((res, i) => (
+              {m.resources.map((res, i) => (
                 <a
                   key={i}
                   href={res.url}
@@ -565,6 +822,20 @@ function Module(){
               ))}
             </div>
           </div>
+        ) : (
+          <div className="p-8 rounded-2xl bg-[#121722] border border-white/10 text-center max-w-xl mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-[#d9ff58]/10 text-[#d9ff58] flex items-center justify-center mx-auto mb-4">
+              <Icons.Sparkles size={24}/>
+            </div>
+            <h3 className="text-xl font-bold text-white mb-2">Curated Resources Coming Soon</h3>
+            <p className="text-xs text-slate-400 leading-relaxed mb-6">
+              Our GDGC domain leads are currently curating the absolute best free video courses, hands-on projects, and official documentation for <b>{m.title}</b>.
+            </p>
+            <div className="p-4 rounded-xl bg-[#0b0e15] border border-white/5 text-left">
+              <span className="text-[11px] font-mono text-[#d9ff58] font-bold uppercase tracking-wider block mb-2">Stage Core Focus:</span>
+              <p className="text-xs text-slate-300 leading-relaxed m-0">{m.summary}</p>
+            </div>
+          </div>
         )}
       </div>
     </>
@@ -589,7 +860,7 @@ function Denied(){
 function Winners(){
   const [winners,setWinners]=useState(cache.winners||[]);
   const [search,setSearch]=useState('');
-  const [form,setForm]=useState({email:'',password:'',active:true});
+  const [form,setForm]=useState({email:'',active:true});
   const [open,setOpen]=useState(false);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -607,18 +878,35 @@ function Winners(){
     setBusy(true);
     const email=form.email.trim().toLowerCase();
     try{
-      const appName='SecApp'+Date.now();
-      const secondaryApp=initializeApp(config,appName);
-      const secondaryAuth=getAuth(secondaryApp);
-      await createUserWithEmailAndPassword(secondaryAuth,email,form.password);
-      await secondaryAuth.signOut();
-      await setDoc(doc(db,'winners',email),{email,active:form.active,createdAt:serverTimestamp()});
+      // 1. Primary ground truth: Save winner record to Firestore
+      await setDoc(doc(db,'winners',email),{
+        email,
+        active: form.active,
+        createdAt: serverTimestamp()
+      });
+
+      // 2. Best-effort background registration in Firebase Auth
+      try {
+        const internalPass = getWinnerSecret(email);
+        const appName='SecApp'+Date.now();
+        const secondaryApp=initializeApp(config,appName);
+        const secondaryAuth=getAuth(secondaryApp);
+        try {
+          await createUserWithEmailAndPassword(secondaryAuth,email,internalPass);
+        } catch (authErr) {
+          // If already exists or anything, that's completely normal
+        }
+        await secondaryAuth.signOut();
+      } catch (secErr) {
+        console.warn('Secondary auth note:', secErr);
+      }
+
       setOpen(false);
-      setForm({email:'',password:'',active:true});
-      setNotice('Winner account created successfully. They can now log in.');
+      setForm({email:'',active:true});
+      setNotice(`Winner ${email} added successfully! They can now log in using only their email.`);
       load();
     }catch(err){
-      setNotice(err.code==='auth/email-already-in-use'?'Email already exists.':'The account could not be created.');
+      setNotice('Error: ' + (err.message || 'The winner could not be added.'));
       console.error(err);
     }finally{
       setBusy(false);
@@ -631,7 +919,7 @@ function Winners(){
   }
 
   async function remove(w){
-    if(window.confirm('Remove this winner\'s access?')){
+    if(window.confirm(`Remove access for ${w.email}?`)){
       await deleteDoc(doc(db,'winners',w.id));
       setNotice('Winner removed.');
       load();
@@ -721,7 +1009,7 @@ function Winners(){
         {!visible.length && <p className="text-slate-500 text-sm p-4 text-center">No matching winners.</p>}
       </section>
 
-      {/* Add Winner Modal */}
+      {/* Add Winner Modal: Email only, no password */}
       <AnimatePresence>
         {open && (
           <motion.div
@@ -749,7 +1037,10 @@ function Winners(){
               <span className="text-[#d9ff58] text-[10.5px] tracking-[1.5px] font-mono flex items-center gap-2 mb-2">
                 <Icons.Sparkles size={13}/> NEW ACCOUNT
               </span>
-              <h2 className="text-xl sm:text-2xl font-bold mb-5 text-white">Create winner access</h2>
+              <h2 className="text-xl sm:text-2xl font-bold mb-2 text-white">Add winner access</h2>
+              <p className="text-xs text-slate-400 mb-5">
+                Enter the winner's email. No password needed — the winner will log in directly using this email.
+              </p>
               <div className="flex flex-col gap-4">
                 <label className="flex flex-col gap-2 text-xs font-semibold text-slate-300">
                   Email address
@@ -758,20 +1049,10 @@ function Winners(){
                     className="bg-[#080a0f] border border-white/10 rounded-lg p-3 outline-none focus:border-[#d9ff58]/50 text-sm font-normal text-white"
                     value={form.email}
                     onChange={e => setForm({...form, email: e.target.value})}
-                    placeholder="you@example.com"
+                    placeholder="winner@student.edu"
+                    autoComplete="email"
                     required
-                  />
-                </label>
-                <label className="flex flex-col gap-2 text-xs font-semibold text-slate-300">
-                  Temporary password
-                  <input
-                    type="password"
-                    minLength={6}
-                    className="bg-[#080a0f] border border-white/10 rounded-lg p-3 outline-none focus:border-[#d9ff58]/50 text-sm font-normal text-white"
-                    value={form.password}
-                    onChange={e => setForm({...form, password: e.target.value})}
-                    placeholder="At least 6 characters"
-                    required
+                    autoFocus
                   />
                 </label>
                 <label className="flex items-center gap-3 text-sm text-slate-300 cursor-pointer mt-1">
@@ -787,7 +1068,7 @@ function Winners(){
                   className="mt-3 bg-[#d9ff58] text-[#0a0c11] font-bold py-3 px-4 rounded-xl flex justify-center items-center gap-2 hover:bg-[#efffae] transition-colors"
                   disabled={busy}
                 >
-                  {busy ? 'Creating...' : 'Create account'} <Icons.ArrowRight size={16}/>
+                  {busy ? 'Adding...' : 'Add winner'} <Icons.ArrowRight size={16}/>
                 </button>
               </div>
             </motion.form>
@@ -807,8 +1088,9 @@ function App(){
         <Route path="/admin/login" element={<Login admin/>}/>
         <Route path="/denied" element={<Denied/>}/>
         <Route element={<Protected kind="winner"><Shell><Outlet/></Shell></Protected>}>
-          <Route path="/roadmap" element={<Roadmap/>}/>
-          <Route path="/roadmap/:id" element={<Module/>}/>
+          <Route path="/roadmap" element={<Navigate to="/roadmap/web-dev" replace/>}/>
+          <Route path="/roadmap/:trackId" element={<Roadmap/>}/>
+          <Route path="/roadmap/:trackId/:id" element={<Module/>}/>
         </Route>
         <Route element={<Protected kind="admin"><Shell admin><Outlet/></Shell></Protected>}>
           <Route path="/admin/winners" element={<Winners/>}/>

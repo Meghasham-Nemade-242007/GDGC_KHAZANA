@@ -248,6 +248,14 @@ button {
   scrollbar-width: thin;
 }
 
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 .path-preview {
   display: flex;
   align-items: center;
