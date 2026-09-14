@@ -289,7 +289,7 @@ function Landing(){
                 <p className="text-xs text-slate-400 leading-relaxed mb-4">{t.summary}</p>
               </div>
               <div className="flex items-center justify-between text-xs font-mono text-slate-400 pt-4 border-t border-white/5">
-                <span>{t.stageCount} Focused Stages</span>
+                <span>{t.stageCount} {t.unit || 'Focused Stages'}</span>
                 <span className="text-[#d9ff58] flex items-center gap-1">Cohort Access <Icons.Lock size={12}/></span>
               </div>
             </div>
@@ -591,10 +591,11 @@ function Roadmap(){
   const { trackId = 'web-dev' } = useParams();
   const currentTrack = TRACKS.find(t => t.id === trackId) || TRACKS[0];
   const stages = trackRoadmaps[currentTrack.id] || [];
+  const isSheetsTrack = currentTrack.isSheetsOnly || currentTrack.id === 'dsa';
 
   return (
     <>
-      <Header eyebrow={`GDGC KHAZANA · ${currentTrack.badge}`} title={`${currentTrack.name} Roadmap`}>
+      <Header eyebrow={`GDGC KHAZANA · ${currentTrack.badge}`} title={`${currentTrack.name} ${isSheetsTrack ? 'Track' : 'Roadmap'}`}>
         <div className="status-pill"><Icons.ShieldCheck size={15}/>GDGC Verified Access</div>
       </Header>
 
@@ -626,78 +627,262 @@ function Roadmap(){
             <Icons.Sparkles size={14}/> {currentTrack.badge} Specialization
           </span>
           <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white mb-2">
-            {currentTrack.name} Curriculum
+            {isSheetsTrack ? `${currentTrack.name} Master Practice Sheets` : `${currentTrack.name} Curriculum`}
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed mb-4">
             {currentTrack.summary}
           </p>
           <div className="flex flex-wrap gap-3 sm:gap-4 text-xs font-mono text-slate-400">
-            <span className="flex items-center gap-1.5"><Icons.Layers size={14} className="text-[#d9ff58]"/> {stages.length} Focused Stages</span>
-            <span className="flex items-center gap-1.5"><Icons.CheckCircle size={14} className="text-[#d9ff58]"/> Structured GDGC Path</span>
-            <span className="flex items-center gap-1.5"><Icons.Shield size={14} className="text-[#d9ff58]"/> {currentTrack.status}</span>
+            {isSheetsTrack ? (
+              <>
+                <span className="flex items-center gap-1.5"><Icons.FileSpreadsheet size={14} className="text-[#d9ff58]"/> {currentTrack.featuredSheets?.length || 3} Master Practice Sheets</span>
+                <span className="flex items-center gap-1.5"><Icons.CheckCircle size={14} className="text-[#d9ff58]"/> Direct Problem Trackers</span>
+                <span className="flex items-center gap-1.5"><Icons.Shield size={14} className="text-[#d9ff58]"/> {currentTrack.status}</span>
+              </>
+            ) : (
+              <>
+                <span className="flex items-center gap-1.5"><Icons.Layers size={14} className="text-[#d9ff58]"/> {stages.length} Focused Stages</span>
+                <span className="flex items-center gap-1.5"><Icons.CheckCircle size={14} className="text-[#d9ff58]"/> Structured GDGC Path</span>
+                <span className="flex items-center gap-1.5"><Icons.Shield size={14} className="text-[#d9ff58]"/> {currentTrack.status}</span>
+              </>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Notice for tracks waiting on resources */}
-      {currentTrack.id !== 'web-dev' && (
-        <div className="mb-6 p-4 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 text-xs flex items-center gap-3">
-          <Icons.Info size={18} className="flex-none text-sky-400"/>
-          <span>
-            <b>Curriculum Stages Initialized:</b> The structured stages for {currentTrack.name} are loaded below. Video resources curated by GDGC leads will be linked here shortly!
-          </span>
+      {/* Sheets-Only View (DSA Track) */}
+      {isSheetsTrack ? (
+        <div className="mb-10">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+            <div>
+              <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase">PRACTICE TRACKERS</span>
+              <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-white tracking-tight">Curated Master Sheets</h2>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1">
+                Direct practice sheets crafted by top educators — choose your sheet and start solving problems with built-in tracking.
+              </p>
+            </div>
+            <span className="text-xs font-mono px-3 py-1 rounded-full bg-[#d9ff58]/10 text-[#d9ff58] border border-[#d9ff58]/20 font-semibold self-start sm:self-auto whitespace-nowrap">
+              {currentTrack.featuredSheets?.length || 3} Master Sheets
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {currentTrack.featuredSheets?.map((sheet, idx) => (
+              <div
+                key={sheet.id || idx}
+                className="p-6 rounded-2xl bg-gradient-to-b from-[#131926] to-[#0f141f] border border-white/10 hover:border-[#d9ff58]/60 transition-all flex flex-col justify-between group shadow-xl relative overflow-hidden"
+              >
+                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500/40 via-[#d9ff58]/60 to-amber-500/40 opacity-75 group-hover:opacity-100 transition-opacity"/>
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-[#d9ff58]/10 text-[#d9ff58] font-bold border border-[#d9ff58]/20">
+                      {sheet.badge}
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
+                      <Icons.Sparkles size={12} className="text-[#d9ff58]"/> Sheet #{idx + 1}
+                    </span>
+                  </div>
+
+                  <h3 className="text-lg sm:text-xl font-bold text-white group-hover:text-[#d9ff58] transition-colors mb-2">
+                    {sheet.name}
+                  </h3>
+
+                  <div className="text-xs font-mono text-amber-300/90 mb-3 flex items-center gap-1.5">
+                    <Icons.UserCheck size={14} className="text-[#d9ff58]"/>
+                    <span>{sheet.creator}</span>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed mb-4">
+                    {sheet.desc}
+                  </p>
+
+                  {sheet.features && (
+                    <div className="mb-5 space-y-2 pt-3 border-t border-white/5">
+                      <span className="text-[10px] font-mono uppercase text-slate-400 font-semibold tracking-wider block">
+                        Key Sheet Highlights:
+                      </span>
+                      {sheet.features.map((feat, fIdx) => (
+                        <div key={fIdx} className="flex items-start gap-2 text-xs text-slate-300">
+                          <Icons.Check size={13} className="text-[#d9ff58] mt-0.5 flex-none"/>
+                          <span>{feat}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {sheet.bestFor && (
+                    <div className="mb-6 p-3 rounded-xl bg-white/[0.03] border border-white/5 text-[11.5px] text-slate-400">
+                      <b className="text-white">Ideal for:</b> {sheet.bestFor}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <a
+                    href={sheet.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-3 px-4 rounded-xl bg-[#d9ff58] hover:bg-[#c9ef48] text-[#090b12] font-bold text-xs sm:text-sm font-mono flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#d9ff58]/10 hover:shadow-[#d9ff58]/25"
+                  >
+                    <span>Open Practice Sheet</span>
+                    <Icons.ExternalLink size={15}/>
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Strategy & Guidance for Sheets */}
+          <div className="mt-8 p-5 sm:p-7 rounded-2xl bg-[#101521] border border-white/10">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-8 h-8 rounded-lg bg-[#d9ff58]/10 text-[#d9ff58] flex items-center justify-center flex-none">
+                <Icons.Compass size={18}/>
+              </div>
+              <div>
+                <h4 className="text-sm sm:text-base font-bold text-white">How to Approach These Sheets for GDGC Prep</h4>
+                <span className="text-xs text-slate-400">Mentor recommendations for campus placements and hackathon problem-solving</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 text-xs text-slate-300">
+              <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5">
+                <b className="text-white block mb-1 text-xs sm:text-sm">1. Choose One Primary Sheet</b>
+                <p className="text-slate-400 leading-relaxed text-[11.5px]">
+                  Stick to one sheet from start to finish. Striver is ideal for zero-to-advanced step-by-step depth, while Love Babbar is ideal for interview problem grinding.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5">
+                <b className="text-white block mb-1 text-xs sm:text-sm">2. Daily Problem Rhythm</b>
+                <p className="text-slate-400 leading-relaxed text-[11.5px]">
+                  Solve 2–3 problems daily with clean time & space complexity analysis. Consistent daily momentum beats cramming once a week.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5">
+                <b className="text-white block mb-1 text-xs sm:text-sm">3. Bookmark & Re-solve</b>
+                <p className="text-slate-400 leading-relaxed text-[11.5px]">
+                  Tag difficult problems on the tracker and re-solve them after 10 days to solidify patterns before online assessments.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
+      ) : (
+        /* Standard Curriculum Stages for Other Tracks */
+        <>
+          {/* Featured Sheets for other tracks if configured */}
+          {currentTrack.featuredSheets && (
+            <div className="mb-8">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase">PRACTICE TRACKERS</span>
+                  <h3 className="text-base sm:text-lg font-bold text-white">Recommended Problem Sheets</h3>
+                </div>
+                <span className="text-xs font-mono text-slate-400">{currentTrack.featuredSheets.length} Master Sheets</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {currentTrack.featuredSheets.map((sheet, idx) => (
+                  <a
+                    key={idx}
+                    href={sheet.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-4 rounded-xl bg-[#121722] border border-white/10 hover:border-[#d9ff58]/60 hover:bg-[#151c2a] transition-all flex flex-col justify-between group"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-[#d9ff58]/10 text-[#d9ff58] font-bold border border-[#d9ff58]/20">
+                          {sheet.badge}
+                        </span>
+                        <Icons.ExternalLink size={14} className="text-slate-400 group-hover:text-[#d9ff58] transition-colors"/>
+                      </div>
+                      <h4 className="text-sm font-bold text-white group-hover:text-[#d9ff58] transition-colors mb-1">
+                        {sheet.name}
+                      </h4>
+                      <p className="text-xs text-slate-400 leading-relaxed mb-3">
+                        {sheet.desc}
+                      </p>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 pt-2.5 border-t border-white/5 flex items-center gap-1.5">
+                      <Icons.UserCheck size={13} className="text-[#d9ff58]"/> {sheet.creator}
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Notice for tracks waiting on resources */}
+          {stages.every(s => !s.resources || s.resources.length === 0) && (
+            <div className="mb-6 p-4 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 text-xs flex items-center gap-3">
+              <Icons.Info size={18} className="flex-none text-sky-400"/>
+              <span>
+                <b>Curriculum Stages Initialized:</b> The structured stages for {currentTrack.name} are loaded below. Video resources curated by GDGC leads will be linked here shortly!
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between mb-4 sm:mb-6">
+            <div>
+              <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase">{currentTrack.shortName} MODULES</span>
+              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">Curriculum Stages</h2>
+            </div>
+            <span className="text-slate-400 text-xs font-mono">{stages.length} Stages</span>
+          </div>
+
+          <div className="timeline">
+            {stages.map((m) => (
+              <Link to={`/roadmap/${currentTrack.id}/${m.id}`} key={m.id} className="module-card available">
+                <div className="module-card-header">
+                  <div className="module-num">{String(m.order).padStart(2,'0')}</div>
+                  <div className={'module-icon ' + m.tone}>{icon(m.icon, {size: 20})}</div>
+                  <div className="sm:hidden text-xs font-mono text-slate-400 uppercase tracking-wider">{m.subtitle}</div>
+                </div>
+                <div className="module-main">
+                  <div className="module-top hidden sm:flex items-center justify-between">
+                    <span>{m.subtitle}</span>
+                    {m.isStarred && (
+                      <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 font-bold flex items-center gap-1">
+                        <Icons.Star size={11} className="fill-amber-400 text-amber-400"/>
+                        {m.starBadge || 'Essential'}
+                      </span>
+                    )}
+                  </div>
+                  <h2>{m.title}</h2>
+                  <p>{m.summary}</p>
+                  <div className="module-meta hidden sm:flex items-center gap-3 flex-wrap">
+                    {m.isBackend ? (
+                      <span><Icons.Server size={15}/>2 Tracks: Node.js & Java FullStack</span>
+                    ) : m.resources && m.resources.length > 0 ? (
+                      <span><Icons.Layers size={15}/>{m.resources.length} Labs, Platforms & Tutorials</span>
+                    ) : (
+                      <span><Icons.Clock size={15}/>Resources being curated by GDGC leads</span>
+                    )}
+                    {m.topics && m.topics.length > 0 && (
+                      <span className="text-[#d9ff58] font-mono"><Icons.CheckCircle size={13} className="inline mr-1"/>{m.topics.length} Key Concepts</span>
+                    )}
+                    {m.procedure && (
+                      <span className="text-sky-300 font-mono"><Icons.GitBranch size={13} className="inline mr-1 text-sky-400"/>Hands-on Procedure</span>
+                    )}
+                  </div>
+                </div>
+                <div className="module-footer">
+                  <div className="module-meta sm:hidden">
+                    {m.isBackend ? (
+                      <span><Icons.Server size={14}/>2 Tracks</span>
+                    ) : m.resources && m.resources.length > 0 ? (
+                      <span><Icons.Layers size={14}/>{m.resources.length} Resources</span>
+                    ) : (
+                      <span><Icons.Clock size={14}/>Curating</span>
+                    )}
+                  </div>
+                  <div className="module-action">
+                    View stage <Icons.ArrowRight size={16}/>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
-
-      <div className="flex items-center justify-between mb-4 sm:mb-6">
-        <div>
-          <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase">{currentTrack.shortName} MODULES</span>
-          <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">Curriculum Stages</h2>
-        </div>
-        <span className="text-slate-400 text-xs font-mono">{stages.length} Stages</span>
-      </div>
-
-      <div className="timeline">
-        {stages.map((m) => (
-          <Link to={`/roadmap/${currentTrack.id}/${m.id}`} key={m.id} className="module-card available">
-            <div className="module-card-header">
-              <div className="module-num">{String(m.order).padStart(2,'0')}</div>
-              <div className={'module-icon ' + m.tone}>{icon(m.icon, {size: 20})}</div>
-              <div className="sm:hidden text-xs font-mono text-slate-400 uppercase tracking-wider">{m.subtitle}</div>
-            </div>
-            <div className="module-main">
-              <div className="module-top hidden sm:flex">
-                <span>{m.subtitle}</span>
-              </div>
-              <h2>{m.title}</h2>
-              <p>{m.summary}</p>
-              <div className="module-meta hidden sm:flex">
-                {m.isBackend ? (
-                  <span><Icons.Server size={15}/>2 Tracks: Node.js & Java FullStack</span>
-                ) : m.resources && m.resources.length > 0 ? (
-                  <span><Icons.Tv size={15}/>{m.resources.length} Curated YouTube Tutorials</span>
-                ) : (
-                  <span><Icons.Clock size={15}/>Resources being curated by GDGC leads</span>
-                )}
-              </div>
-            </div>
-            <div className="module-footer">
-              <div className="module-meta sm:hidden">
-                {m.isBackend ? (
-                  <span><Icons.Server size={14}/>2 Tracks</span>
-                ) : m.resources && m.resources.length > 0 ? (
-                  <span><Icons.Tv size={14}/>{m.resources.length} Tutorials</span>
-                ) : (
-                  <span><Icons.Clock size={14}/>Curating</span>
-                )}
-              </div>
-              <div className="module-action">
-                View stage <Icons.ArrowRight size={16}/>
-              </div>
-            </div>
-          </Link>
-        ))}
-      </div>
     </>
   );
 }
@@ -705,6 +890,9 @@ function Roadmap(){
 function Module(){
   const { trackId = 'web-dev', id } = useParams();
   const currentTrack = TRACKS.find(t => t.id === trackId) || TRACKS[0];
+  if (currentTrack.isSheetsOnly || currentTrack.id === 'dsa') {
+    return <Navigate to={`/roadmap/${currentTrack.id}`} replace />;
+  }
   const stages = trackRoadmaps[currentTrack.id] || trackRoadmaps['web-dev'];
   const m = stages.find(x => x.id === id) || stages[0];
 
@@ -718,21 +906,81 @@ function Module(){
         <div className={'module-icon large ' + m.tone}>
           {icon(m.icon, {size: 26})}
         </div>
-        <span className="eyebrow">
-          STAGE {String(m.order).padStart(2,'0')} · {currentTrack.shortName} · {m.subtitle}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 mb-1.5">
+          <span className="eyebrow">
+            STAGE {String(m.order).padStart(2,'0')} · {currentTrack.shortName} · {m.subtitle}
+          </span>
+          {m.isStarred && (
+            <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold flex items-center gap-1">
+              <Icons.Star size={11} className="fill-amber-400 text-amber-400"/>
+              {m.starBadge || 'Essential Core Stage'}
+            </span>
+          )}
+        </div>
         <h1>{m.title}</h1>
         <p>{m.summary}</p>
         <div className="module-stat">
           {m.isBackend ? (
             <span><Icons.Server size={15}/> Choose Node.js or Java FullStack</span>
           ) : m.resources && m.resources.length > 0 ? (
-            <span><Icons.Tv size={15}/> {m.resources.length} Recommended Courses</span>
+            <span><Icons.Layers size={15}/> {m.resources.length} Curated Study Platforms & Video Guides</span>
           ) : (
-            <span><Icons.Sparkles size={15}/> Video tutorials releasing soon</span>
+            <span><Icons.Sparkles size={15}/> Resources releasing soon</span>
+          )}
+          {m.topics && m.topics.length > 0 && (
+            <span><Icons.CheckCircle size={14} className="text-[#d9ff58]"/> {m.topics.length} Key Concepts Covered</span>
           )}
         </div>
       </section>
+
+      {/* Syllabus & Core Concepts Matrix */}
+      {m.topics && m.topics.length > 0 && (
+        <div className="detail-card mt-6 sm:mt-8 p-5 sm:p-6 rounded-2xl bg-[#121722] border border-white/10">
+          <div className="flex items-center justify-between mb-4">
+            <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase flex items-center gap-1.5 font-bold">
+              <Icons.ListChecks size={15}/> Core Syllabus & Key Topics
+            </span>
+            <span className="text-xs font-mono text-slate-400">{m.topics.length} Concepts</span>
+          </div>
+          <div className="flex flex-wrap gap-2 sm:gap-2.5">
+            {m.topics.map((t, idx) => (
+              <span
+                key={idx}
+                className="px-3 py-1.5 rounded-lg text-xs bg-white/[0.04] text-slate-200 border border-white/5 flex items-center gap-1.5 font-mono hover:border-[#d9ff58]/30 transition-colors"
+              >
+                <Icons.CheckCircle size={12} className="text-[#d9ff58] flex-none"/>
+                {t}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Hands-on Action Procedure */}
+      {m.procedure && (
+        <div className="detail-card mt-6 p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-[#111823] via-[#101521] to-[#121c17] border border-[#d9ff58]/20">
+          <div className="flex items-center gap-2 mb-3">
+            <div className="w-7 h-7 rounded-lg bg-[#d9ff58]/10 text-[#d9ff58] flex items-center justify-center flex-none">
+              <Icons.GitCommit size={16}/>
+            </div>
+            <span className="text-[11px] font-mono text-[#d9ff58] tracking-widest uppercase font-bold">
+              Hands-on Lab Procedure & Action Plan
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-200 leading-relaxed font-mono">
+            {m.procedure.split('→').map((step, sIdx, arr) => (
+              <React.Fragment key={sIdx}>
+                <span className="px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/5 text-slate-100 flex items-center gap-1.5 shadow-sm">
+                  <span className="text-[#d9ff58] font-bold text-[11px]">0{sIdx + 1}.</span> {step.trim()}
+                </span>
+                {sIdx < arr.length - 1 && (
+                  <Icons.ArrowRight size={14} className="text-[#d9ff58]/60 flex-none"/>
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="detail-card mt-6 sm:mt-8">
         {m.isBackend ? (
@@ -789,37 +1037,66 @@ function Module(){
           </div>
         ) : m.resources && m.resources.length > 0 ? (
           <div>
-            <h2 className="text-lg sm:text-xl font-bold mb-2 text-white">Recommended Video Resources & Tutorials</h2>
-            <p className="lead mb-6">Top-rated tutorials to master {m.title}:</p>
+            <h2 className="text-lg sm:text-xl font-bold mb-2 text-white">
+              Curated Study Platforms, Labs & Video Resources
+            </h2>
+            <p className="lead mb-6">
+              Official platforms, hands-on practice rooms, and video tutorials recommended for {m.title}:
+            </p>
 
             <div className="grid grid-cols-1 gap-3.5">
-              {m.resources.map((res, i) => (
-                <a
-                  key={i}
-                  href={res.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-3.5 sm:p-4 rounded-xl bg-[#121722] border border-white/10 hover:border-[#d9ff58]/50 hover:bg-[#151c2a] transition-all flex items-center justify-between group gap-3"
-                >
-                  <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
-                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center flex-none">
-                      <YoutubeIcon size={20}/>
+              {m.resources.map((res, i) => {
+                const isYoutube = res.url.includes('youtube.com') || res.type === 'youtube';
+                const isPlatform = res.type === 'platform' || res.type === 'practice' || res.type === 'official' || res.type === 'extra';
+                return (
+                  <a
+                    key={i}
+                    href={res.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-3.5 sm:p-4 rounded-xl bg-[#121722] border border-white/10 hover:border-[#d9ff58]/50 hover:bg-[#151c2a] transition-all flex items-center justify-between group gap-3"
+                  >
+                    <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+                      <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center flex-none ${
+                        isYoutube
+                          ? 'bg-rose-500/10 text-rose-500'
+                          : res.type === 'practice'
+                          ? 'bg-amber-500/10 text-amber-400'
+                          : res.type === 'official'
+                          ? 'bg-emerald-500/10 text-emerald-400'
+                          : 'bg-cyan-500/10 text-cyan-400'
+                      }`}>
+                        {isYoutube ? <YoutubeIcon size={20}/> : res.type === 'practice' ? <Icons.Terminal size={20}/> : <Icons.Globe size={20}/>}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 mb-0.5">
+                          <b className="text-xs sm:text-sm text-white group-hover:text-[#d9ff58] transition-colors truncate">
+                            {res.channel}
+                          </b>
+                          {res.type && (
+                            <span className={`text-[10px] font-mono px-2 py-0.5 rounded border uppercase ${
+                              res.type === 'platform' ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' :
+                              res.type === 'practice' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
+                              res.type === 'official' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
+                              res.type === 'extra' ? 'bg-sky-500/10 text-sky-400 border-sky-500/20' :
+                              'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                            }`}>
+                              {res.type === 'platform' ? 'Platform' : res.type === 'practice' ? 'Practice Labs' : res.type === 'official' ? 'Official Course' : res.type === 'extra' ? 'Interactive Guide' : 'YouTube Training'}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11.5px] sm:text-xs text-slate-400 block mt-0.5 line-clamp-1">
+                          {res.title}
+                        </span>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <b className="text-xs sm:text-sm text-white group-hover:text-[#d9ff58] transition-colors block truncate">
-                        {res.channel}
-                      </b>
-                      <span className="text-[11.5px] sm:text-xs text-slate-400 block mt-0.5 line-clamp-1">
-                        {res.title}
-                      </span>
+                    <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-semibold text-[#d9ff58] flex-none">
+                      <span className="hidden sm:inline">{isYoutube ? 'Watch Tutorial' : 'Open Resource'}</span>
+                      <Icons.ExternalLink size={15}/>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-semibold text-[#d9ff58] flex-none">
-                    <span className="hidden sm:inline">Watch Tutorial</span>
-                    <Icons.ExternalLink size={15}/>
-                  </div>
-                </a>
-              ))}
+                  </a>
+                );
+              })}
             </div>
           </div>
         ) : (
